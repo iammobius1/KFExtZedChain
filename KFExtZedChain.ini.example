@@ -1,0 +1,17 @@
+[KFExtZedChain.Rules]
+bEnabled=True
+SpawnChance=1.0
+MinimumWave=7
+EasyWaveOffset=2
+NormalWaveOffset=1
+HardWaveOffset=0
+SuicidalWaveOffset=-1
+HellOnEarthWaveOffset=-2
+MaxPerPack=1
+MaxActiveChains=0
+MaxStartsPerWave=0
+bPlayerKillsOnly=True
+Stage1=Gorefast
+Stage2=Bloat
+Stage3=Scrake
+Stage4=Fleshpound

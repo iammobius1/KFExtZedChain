@@ -1,0 +1,1 @@
+Mutator=(ClassName=KFExtZedChain.ZedChain,GroupName=KFExtZedChain,IconMaterialName=MutatorArt.nosym,FriendlyName=KFExtZedChain.ZedChain.FriendlyName,Description=KFExtZedChain.ZedChain.Description,FallbackName="Zed chain",FallbackDesc="Rare clots spawn a configurable chain of stock zeds. Server-only.")
