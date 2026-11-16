@@ -49,6 +49,5 @@ After integrating a new mod commit, update its entry in the companion's
 `mods/repositories.json`; that file is an integration baseline, not an automatic
 checkout mechanism. Source control does not deploy packages to a server.
 
-Licensing for these mods has not yet been selected. No license is assigned by
-this repository split; the separate ModernAdmin project's license is not
-implicitly applied here.
+This mod's original source code and documentation are licensed under
+**GPL-3.0-only**. See [LICENSE](LICENSE) for the full license text.

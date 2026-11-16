@@ -119,3 +119,8 @@ The script compiles in a disposable SDK copy; it does not change the installed
 game. Output: `build/mods/KFExtZedChain.zip`. The compiled UnrealScript package is
 used by both Linux and Windows dedicated servers. The supplied build helper uses
 the Windows SDK compiler; Linux runtime execution is tested separately.
+
+## License
+
+This mod's original source code and documentation are licensed under
+**GPL-3.0-only**. See [LICENSE](LICENSE) for the full license text.
