@@ -1,5 +1,7 @@
 [KFExtZedChain.Rules]
 bEnabled=True
+bShowFlare=False
+ChainCount=2
 SpawnChance=1.0
 MinimumWave=7
 EasyWaveOffset=2
@@ -11,7 +13,17 @@ MaxPerPack=1
 MaxActiveChains=0
 MaxStartsPerWave=0
 bPlayerKillsOnly=True
+bChainEnabled=True
+Starter=Clot
 Stage1=Gorefast
 Stage2=Bloat
 Stage3=Scrake
 Stage4=Fleshpound
+
+[KFExtZedChain.Chain2]
+bChainEnabled=False
+Starter=Gorefast
+Stage1=Siren
+Stage2=End
+Stage3=End
+Stage4=End

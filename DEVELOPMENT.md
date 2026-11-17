@@ -1,53 +1,17 @@
-# Developing KFExtZedChain
+# Build KFExtZedChain
 
-This directory is an independent Git repository. Commit and branch here when
-changing this mod; its history is separate from the native server extension and
-the other mods. The initial commit records the existing implemented version.
-Repository: https://github.com/iammobius1/KFExtZedChain. No release tags have been assigned.
+Use a Windows KF1 development install with the Killing Floor SDK and `System/UCC.exe`. The resulting package runs on Windows and Linux dedicated servers.
 
-## Shared development tools
+1. Copy this repository’s `Classes` directory to `<SDK>/KFExtZedChain/Classes`, alongside the SDK’s `System` directory. Use a clean package source directory for each build.
+2. In `<SDK>/System`, copy `Default.ini` to `KFExtZedChainBuild.ini`. Under `[Editor.EditorEngine]`, add `EditPackages=KFExtZedChain` immediately after the last stock `EditPackages=` line. Keep the stock entries in their original order.
+3. If rebuilding, move the previous `System/KFExtZedChain.u` outside the SDK first. UCC skips packages that already exist. From `<SDK>/System`, run this in PowerShell:
 
-The current compiler and packaging helpers remain in the
-companion `kf1-server-extension` checkout. That is a development-tool dependency,
-not a runtime dependency on the native extension. The packaged mod can be
-installed independently as described in README.md.
+   ```powershell
+   .\UCC.exe make ini=KFExtZedChainBuild.ini -nohomedir
+   ```
 
-Keep this checkout at `<extension-checkout>/mods/KFExtZedChain`. Clone it into that directory and check out the commit recorded
-in the companion's `mods/repositories.json`. The companion ignores this checkout;
-cloning the companion alone will not populate these sources. These are separate
-repositories, not Git submodules, so `git submodule update` does not fetch them.
+4. Check for a successful exit and a new `System/KFExtZedChain.u`. Install that file alongside the repository’s `KFExtZedChain.ucl` using the [server instructions](README.md). The example INI is optional.
 
-Run these commands **from the companion extension repository root**, using an
-owned KF1 SDK that matches its supported packages:
+UCC emits seven class-name warnings for `Chain2` through `Chain8`. These are the numbered route settings classes.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/compile-script.ps1 -SdkDirectory PATH_TO_KF1_SDK -Package KFExtZedChain -SourceDirectory mods/KFExtZedChain
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/package-mods.ps1 -Package KFExtZedChain
-```
-
-Compilation uses a disposable SDK copy and records its output in the companion's
-`private/compiled-KFExtZedChain-path.txt`. Packaging produces
-`build/mods/KFExtZedChain.zip`. Existing INIs on a server are not build inputs and should
-be preserved when upgrading. Source, `.ucl` metadata and `.ini.example` defaults
-belong in Git; generated binaries, installed INIs, logs and vendor assets do not.
-The helper uses the Windows SDK compiler; the resulting UnrealScript package is
-used by the Linux dedicated server as well.
-
-## Editing and recording changes
-
-```sh
-git status
-git switch -c descriptive-change-name
-# Edit source and validate the changed behavior.
-git add Classes README.md
-git commit -m "Describe the resulting behavior"
-```
-
-Validate gameplay changes before deploying them.
-Live servers must not be changed or restarted without explicit authorization.
-After integrating a new mod commit, update its entry in the companion's
-`mods/repositories.json`; that file is an integration baseline, not an automatic
-checkout mechanism. Source control does not deploy packages to a server.
-
-This mod's original source code and documentation are licensed under
-**GPL-3.0-only**. See [LICENSE](LICENSE) for the full license text.
+To distribute a build, put the compiled `.u`, the `.ucl` and the example INI under `System/`. Include the matching source, build instructions and [license](LICENSE) with the archive. SDK and game files stay in the development install.

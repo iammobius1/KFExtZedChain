@@ -23,8 +23,8 @@ function PostBeginPlay()
 
 function bool CheckReplacement(Actor Other,out byte bSuperRelevant)
 {
-    if(ChainRules!=None && ZombieClot(Other)!=None)
-        ChainRules.ConsiderClot(KFMonster(Other));
+    if(ChainRules!=None && KFMonster(Other)!=None)
+        ChainRules.ConsiderSpawn(KFMonster(Other));
     return true;
 }
 
@@ -33,5 +33,5 @@ defaultproperties
     RemoteRole=ROLE_None
     bAlwaysRelevant=False
     FriendlyName="Zed chain"
-    Description="Rare clots spawn a configurable succession of stock zeds when killed. Server-only."
+    Description="Selected zeds start configurable chains of stock enemies. Optional overhead flare."
 }

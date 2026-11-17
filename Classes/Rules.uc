@@ -1,15 +1,20 @@
-class Rules extends GameRules config(KFExtZedChain);
+class Rules extends ChainDefinition config(KFExtZedChain);
 
 var config bool bEnabled, bPlayerKillsOnly;
 var config float SpawnChance;
 var config int MinimumWave, EasyWaveOffset, NormalWaveOffset, HardWaveOffset;
 var config int SuicidalWaveOffset, HellOnEarthWaveOffset;
 var config int MaxPerPack, MaxActiveChains, MaxStartsPerWave;
-var config string Stage1, Stage2, Stage3, Stage4;
+var config bool bShowFlare;
+var config int ChainCount;
+var class<ChainDefinition> ExtraRoutes[7];
+var class<KFMonster> StockFamilies[9];
 var KFGameType Game;
 struct Chain
 {
     var KFMonster Current;
+    var KFTacLightCorona Marker;
+    var int Slot;
     var class<KFMonster> Stages[4];
     var int NextStage;
 };
@@ -24,17 +29,19 @@ var array<Candidate> Pending;
 var bool SpawningSuccessor, HavePack;
 var int PackWave, PackCycle, PackRemaining, PackStarts, StartsWave, WaveStarts;
 var bool PackSpecial;
+var float NextMarkerUpdate;
 // Read-only diagnostic counters, not configuration.
 var int EligibleClots, StartedChains, SpawnedSuccessors, CompletedChains, FailedSpawns;
 
 static function FillPlayInfo(PlayInfo PI)
 {
-    local string Choices;
+    local int I;
     Super.FillPlayInfo(PI);
-    Choices="End;End chain;Clot;Clot;Gorefast;Gorefast;Bloat;Bloat;Scrake;Scrake;Fleshpound;Fleshpound;Crawler;Crawler;Stalker;Stalker;Siren;Siren;Husk;Husk";
     PI.AddSetting("Zed chain - Activation","bEnabled","Enabled",0,0,"Check");
     PI.AddSetting("Zed chain - Activation","SpawnChance","Starter chance (%)",0,1,"Text","6;0:100");
     PI.AddSetting("Zed chain - Activation","bPlayerKillsOnly","Require player-attributed kills",0,2,"Check");
+    PI.AddSetting("Zed chain - Activation","bShowFlare","Show flare above chain zeds",0,3,"Check");
+    PI.AddSetting("Zed chain - Activation","ChainCount","Number of chain slots",0,4,"Text","1;1:8");
     PI.AddSetting("Zed chain - Wave requirements","MinimumWave","Base minimum wave",0,0,"Text","4;1:999");
     PI.AddSetting("Zed chain - Wave requirements","EasyWaveOffset","Beginner wave offset",0,1,"Text","4;-999:999");
     PI.AddSetting("Zed chain - Wave requirements","NormalWaveOffset","Normal wave offset",0,2,"Text","4;-999:999");
@@ -44,10 +51,14 @@ static function FillPlayInfo(PlayInfo PI)
     PI.AddSetting("Zed chain - Population limits","MaxPerPack","Maximum starters per pack",0,0,"Text","4;0:999");
     PI.AddSetting("Zed chain - Population limits","MaxActiveChains","Maximum active chains",0,1,"Text","4;0:999");
     PI.AddSetting("Zed chain - Population limits","MaxStartsPerWave","Maximum starters per wave",0,2,"Text","4;0:999");
-    PI.AddSetting("Zed chain - Spawn chain","Stage1","After clot",0,0,"Select",Choices);
-    PI.AddSetting("Zed chain - Spawn chain","Stage2","Then spawn (2)",0,1,"Select",Choices);
-    PI.AddSetting("Zed chain - Spawn chain","Stage3","Then spawn (3)",0,2,"Select",Choices);
-    PI.AddSetting("Zed chain - Spawn chain","Stage4","Then spawn (4)",0,3,"Select",Choices);
+    // Slot 1 stays on Rules so existing Stage1..Stage4 INI values retain their meaning.
+    DescribeRoute(PI,1);
+    for(I=2;I<=Clamp(default.ChainCount,1,8);I++)
+    {
+        PI.AddClass(default.ExtraRoutes[I-2]);
+        DescribeRoute(PI,I);
+        PI.PopClass();
+    }
 }
 
 static event string GetDescriptionText(string PropName)
@@ -55,21 +66,19 @@ static event string GetDescriptionText(string PropName)
     switch(PropName)
     {
         case "bEnabled": return "Changes apply after saving. Disabling stops new starters and further replacements; living zeds remain ordinary enemies.";
-        case "SpawnChance": return "Independent percent chance per eligible naturally spawned clot, until a configured cap is reached. 0 disables new starters; 100 selects every eligible clot. Applies after saving.";
-        case "MinimumWave": return "Displayed wave number, starting at 1. Required wave is base plus difficulty offset, clamped to at least 1. Boss waves are excluded. Applies to newly spawned clots after saving.";
+        case "bShowFlare": return "Show a harmless flare above every living member of an enabled chain, including its last zed. Existing markers update within one second after saving.";
+        case "ChainCount": return "Use 1 to 8 chain pages. Refresh the configuration menu after saving. Slots above the count are disabled; raising it restores their settings.";
+        case "SpawnChance": return "One roll per eligible naturally spawned zed, shared by matching chains. 0 disables new starters; 100 selects every eligible spawn within the caps. Applies after saving.";
+        case "MinimumWave": return "Displayed wave number, starting at 1. Required wave is base plus difficulty offset, clamped to at least 1. Boss waves are excluded. Applies to new starters after saving.";
         case "EasyWaveOffset":
         case "NormalWaveOffset":
         case "HardWaveOffset":
         case "SuicidalWaveOffset":
-        case "HellOnEarthWaveOffset": return "Add this many waves to the base minimum; negative values allow earlier starters. Example: base 7 plus 2 starts on wave 9. Applies to newly spawned clots after saving.";
-        case "MaxPerPack": return "Maximum selected clots in one stock spawn squad, including partial-spawn retries. 0 means unlimited. Applies after saving; lowering it does not cancel existing chains.";
+        case "HellOnEarthWaveOffset": return "Add this many waves to the base minimum; negative values allow earlier starters. Example: base 7 plus 2 starts on wave 9. Applies to new starters after saving.";
+        case "MaxPerPack": return "Maximum starters across all chains in one stock spawn squad, including partial-spawn retries. 0 means unlimited. Applies after saving; lowering it does not cancel existing chains.";
         case "MaxActiveChains": return "Maximum simultaneously active chains. 0 means unlimited. Applies to new starters after saving; existing chains finish normally.";
         case "MaxStartsPerWave": return "Maximum starters selected during a wave. 0 means unlimited. Counts starters, not successor zeds. Applies after saving.";
         case "bPlayerKillsOnly": return "When enabled, environmental deaths and server cleanup kills end the chain. Player-attributed weapon and grenade kills advance it, including an already dead player's kill. Applies to subsequent deaths after saving.";
-        case "Stage1":
-        case "Stage2":
-        case "Stage3":
-        case "Stage4": return "Ordered successor type. The initial enemy is always a clot. End chain ignores this and later slots. Uses the server's monster collection for seasonal skins. Changes apply to new starters after saving; existing chains keep their sequence.";
     }
     return Super.GetDescriptionText(PropName);
 }
@@ -93,39 +102,93 @@ function int RequiredWave()
     return Max(1,Clamp(default.MinimumWave,1,999)+Clamp(Offset,-999,999));
 }
 
+static function int FamilyIndex(string Kind)
+{
+    local int Index;
+    for(Index=0;Index<ArrayCount(default.StockFamilies);Index++)
+        if(Kind~=Mid(string(default.StockFamilies[Index].Name),6)) return Index;
+    return -1;
+}
+
 function class<KFMonster> ResolveStage(string Kind)
 {
     local int Index;
     local class<KFMonster> T;
-    switch(Caps(Kind))
-    {
-        case "CLOT": Index=0; break;
-        case "CRAWLER": Index=1; break;
-        case "GOREFAST": Index=2; break;
-        case "STALKER": Index=3; break;
-        case "SCRAKE": Index=4; break;
-        case "FLESHPOUND": Index=5; break;
-        case "BLOAT": Index=6; break;
-        case "SIREN": Index=7; break;
-        case "HUSK": Index=8; break;
-        default: return None; // End or invalid manual configuration ends here.
-    }
-    if(Game.MonsterCollection!=None)
+    Index=FamilyIndex(Kind);
+    if(Index<0) return None;
+    if(Game.MonsterCollection!=None && Index<Game.MonsterCollection.default.MonsterClasses.Length)
         T=class<KFMonster>(DynamicLoadObject(Game.MonsterCollection.default.MonsterClasses[Index].MClassName,class'Class',true));
-    if(T==None)
+    if(T==None || !ClassIsChildOf(T,StockFamilies[Index]))
         T=class<KFMonster>(DynamicLoadObject(class'KFMonstersCollection'.default.MonsterClasses[Index].MClassName,class'Class',true));
     return T;
 }
 
-function Prune()
+static function class<ChainDefinition> Route(int Slot)
+{
+    if(Slot<1 || Slot>Clamp(default.ChainCount,1,8)) return None;
+    if(Slot==1) return class'Rules';
+    return default.ExtraRoutes[Slot-2];
+}
+
+function int PickRoute(KFMonster Z)
+{
+    local class<ChainDefinition> R;
+    local int I, Index, Chosen, Matches;
+    for(I=1;I<=Clamp(default.ChainCount,1,8);I++)
+    {
+        R=Route(I);
+        if(!R.default.bChainEnabled) continue;
+        Index=FamilyIndex(R.default.Starter);
+        if(Index<0 || !ClassIsChildOf(Z.Class,StockFamilies[Index]) || FamilyIndex(R.default.Stage1)<0) continue;
+        Matches++;
+        if(Rand(Matches)==0) Chosen=I;
+    }
+    return Chosen;
+}
+
+static function bool RouteEnabled(int Slot)
+{
+    local class<ChainDefinition> R;
+    R=Route(Slot);
+    return default.bEnabled && R!=None && R.default.bChainEnabled;
+}
+
+function UpdateMarker(out Chain C)
+{
+    local vector Offset;
+    if(!default.bShowFlare || !RouteEnabled(C.Slot))
+    {
+        if(C.Marker!=None) C.Marker.Destroy();
+        C.Marker=None;
+        return;
+    }
+    if(C.Marker!=None || C.Current==None || C.Current.Health<=0) return;
+    Offset.Z=C.Current.CollisionHeight+28;
+    C.Marker=Spawn(class'KFTacLightCorona',C.Current,,C.Current.Location+Offset);
+    if(C.Marker==None) return;
+    C.Marker.Texture=Texture'Icebreaker_T.Coronas.SoftFlare';
+    C.Marker.Style=STY_Additive;
+    C.Marker.SetDrawScale(32.0/Max(1,C.Marker.Texture.MaterialUSize()));
+    // A stock hard-attached sprite can remain at the world origin on a client
+    // that receives it in the same update as its stationary base pawn.
+    C.Marker.bUpdateSimulatedPosition=true;
+    C.Marker.NetUpdateFrequency=20;
+    C.Marker.bHidden=false;
+    Enable('Tick');
+}
+
+function Prune(optional bool ClearAll)
 {
     local int I;
     for(I=Chains.Length-1;I>=0;I--)
-        if(Chains[I].Current==None || Chains[I].Current.bDeleteMe)
+        if(ClearAll || Chains[I].Current==None || Chains[I].Current.bDeleteMe)
+        {
+            if(Chains[I].Marker!=None) Chains[I].Marker.Destroy();
             Chains.Remove(I,1);
+        }
 }
 
-function ConsiderClot(KFMonster Z)
+function ConsiderSpawn(KFMonster Z)
 {
     local Candidate C;
     local int I;
@@ -148,6 +211,7 @@ function ConsiderClot(KFMonster Z)
 function Enroll(Candidate CandidateZed)
 {
     local Chain C;
+    local class<ChainDefinition> R;
     local int I;
     if(!HavePack || PackWave!=CandidateZed.Wave || PackCycle!=CandidateZed.Cycle ||
        PackRemaining!=CandidateZed.Remaining || PackSpecial!=CandidateZed.Special)
@@ -158,15 +222,18 @@ function Enroll(Candidate CandidateZed)
     if(StartsWave!=CandidateZed.Wave) { StartsWave=CandidateZed.Wave; WaveStarts=0; }
     Prune();
     for(I=0;I<Chains.Length;I++) if(Chains[I].Current==CandidateZed.Zed) return;
-    EligibleClots++;
+    C.Slot=PickRoute(CandidateZed.Zed);
+    if(C.Slot==0) return;
+    if(ZombieClot(CandidateZed.Zed)!=None) EligibleClots++;
     if((default.MaxPerPack>0 && PackStarts>=default.MaxPerPack) ||
        (default.MaxStartsPerWave>0 && WaveStarts>=default.MaxStartsPerWave) ||
        (default.MaxActiveChains>0 && Chains.Length>=default.MaxActiveChains) ||
        FRand()*100>=FClamp(default.SpawnChance,0,100)) return;
-    C.Stages[0]=ResolveStage(default.Stage1); C.Stages[1]=ResolveStage(default.Stage2);
-    C.Stages[2]=ResolveStage(default.Stage3); C.Stages[3]=ResolveStage(default.Stage4);
+    R=Route(C.Slot);
+    C.Stages[0]=ResolveStage(R.default.Stage1); C.Stages[1]=ResolveStage(R.default.Stage2);
+    C.Stages[2]=ResolveStage(R.default.Stage3); C.Stages[3]=ResolveStage(R.default.Stage4);
     if(C.Stages[0]==None) return;
-    C.Current=CandidateZed.Zed; C.NextStage=0; Chains[Chains.Length]=C;
+    C.Current=CandidateZed.Zed; UpdateMarker(C); Chains[Chains.Length]=C;
     PackStarts++; WaveStarts++; StartedChains++;
 }
 
@@ -179,12 +246,29 @@ function ConfirmSpawns(optional KFMonster Dying)
         if(Pending[I].Zed!=None && !Pending[I].Zed.bDeleteMe && Pending[I].Zed.Controller!=None &&
            (Pending[I].Zed.Health>0 || Pending[I].Zed==Dying)) Enroll(Pending[I]);
     Pending.Length=0;
-    Disable('Tick');
 }
 
 event Tick(float DeltaTime)
 {
-    ConfirmSpawns();
+    local int I;
+    local bool HasMarkers;
+    local vector Where;
+    if(Pending.Length>0) ConfirmSpawns();
+    if(default.bShowFlare && Chains.Length>0)
+    {
+        if(Level.TimeSeconds<NextMarkerUpdate) return;
+        NextMarkerUpdate=Level.TimeSeconds+0.05;
+        for(I=0;I<Chains.Length;I++)
+        {
+            if(Chains[I].Marker==None || Chains[I].Current==None) continue;
+            HasMarkers=true;
+            Where=Chains[I].Current.Location;
+            Where.Z+=Chains[I].Current.CollisionHeight+28;
+            if(VSizeSquared(Where-Chains[I].Marker.Location)>1)
+                Chains[I].Marker.SetLocation(Where);
+        }
+    }
+    if(!HasMarkers) Disable('Tick');
 }
 
 function ScoreKill(Controller Killer,Controller Killed)
@@ -201,7 +285,9 @@ function ScoreKill(Controller Killer,Controller Killed)
     if(Index>=0)
     {
         C=Chains[Index]; Chains.Remove(Index,1);
-        if(default.bEnabled && !Game.bGameEnded && Game.bWaveInProgress &&
+        if(C.Marker!=None) C.Marker.Destroy();
+        C.Marker=None;
+        if(RouteEnabled(C.Slot) && !Game.bGameEnded && Game.bWaveInProgress &&
            (!default.bPlayerKillsOnly || (PlayerController(Killer)!=None && Killer!=Killed)) && C.NextStage<4)
         {
             T=C.Stages[C.NextStage];
@@ -229,6 +315,7 @@ function ScoreKill(Controller Killer,Controller Killed)
                     Game.NumMonsters++; Game.WaveMonsters++; SpawnedSuccessors++;
                     KFGameReplicationInfo(Game.GameReplicationInfo).MaxMonsters=Max(0,Game.TotalMaxMonsters+Game.NumMonsters);
                     C.Current=NewZed; C.NextStage++;
+                    UpdateMarker(C);
                     Chains[Chains.Length]=C;
                     Log("KFEXT_CHAIN successor=" $ NewZed.Name $ " stage=" $ C.NextStage $ " location=" $ NewZed.Location $ " previous=" $ Old.Location $ " old_height=" $ Old.CollisionHeight $ " new_height=" $ NewZed.CollisionHeight);
                 }
@@ -243,14 +330,39 @@ function ScoreKill(Controller Killer,Controller Killed)
 
 event Timer()
 {
-    Prune();
-    if(Game!=None && !Game.bWaveInProgress) Chains.Length=0;
+    local int I;
+    Prune(Game!=None && (!Game.bWaveInProgress || Game.bGameEnded));
+    for(I=0;I<Chains.Length;I++) UpdateMarker(Chains[I]);
+}
+
+event Destroyed()
+{
+    Prune(true);
+    Super.Destroyed();
 }
 
 defaultproperties
 {
     RemoteRole=ROLE_None
     bEnabled=True
+    bChainEnabled=True
+    ChainCount=2
+    ExtraRoutes(0)=class'Chain2'
+    ExtraRoutes(1)=class'Chain3'
+    ExtraRoutes(2)=class'Chain4'
+    ExtraRoutes(3)=class'Chain5'
+    ExtraRoutes(4)=class'Chain6'
+    ExtraRoutes(5)=class'Chain7'
+    ExtraRoutes(6)=class'Chain8'
+    StockFamilies(0)=class'ZombieClot'
+    StockFamilies(1)=class'ZombieCrawler'
+    StockFamilies(2)=class'ZombieGorefast'
+    StockFamilies(3)=class'ZombieStalker'
+    StockFamilies(4)=class'ZombieScrake'
+    StockFamilies(5)=class'ZombieFleshpound'
+    StockFamilies(6)=class'ZombieBloat'
+    StockFamilies(7)=class'ZombieSiren'
+    StockFamilies(8)=class'ZombieHusk'
     bPlayerKillsOnly=True
     SpawnChance=1.0
     MinimumWave=7
