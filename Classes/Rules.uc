@@ -10,6 +10,7 @@ var config int ChainCount;
 var class<ChainDefinition> ExtraRoutes[7];
 var class<KFMonster> StockFamilies[9];
 var KFGameType Game;
+var Broods BroodRules;
 struct Chain
 {
     var KFMonster Current;
@@ -23,7 +24,7 @@ struct Candidate
 {
     var KFMonster Zed;
     var int Wave, Cycle, Remaining;
-    var bool Special;
+    var bool Special, NaturalStarter;
 };
 var array<Candidate> Pending;
 var bool SpawningSuccessor, HavePack;
@@ -37,7 +38,7 @@ static function FillPlayInfo(PlayInfo PI)
 {
     local int I;
     Super.FillPlayInfo(PI);
-    PI.AddSetting("Zed chain - Activation","bEnabled","Enabled",0,0,"Check");
+    PI.AddSetting("Zed chain - Activation","bEnabled","Enable chains",0,0,"Check");
     PI.AddSetting("Zed chain - Activation","SpawnChance","Starter chance (%)",0,1,"Text","6;0:100");
     PI.AddSetting("Zed chain - Activation","bPlayerKillsOnly","Require player-attributed kills",0,2,"Check");
     PI.AddSetting("Zed chain - Activation","bShowFlare","Show flare above chain zeds",0,3,"Check");
@@ -87,6 +88,7 @@ event PostBeginPlay()
 {
     Super.PostBeginPlay();
     Game=KFGameType(Level.Game);
+    BroodRules=Spawn(class'Broods',Self);
     StartsWave=-1;
     SetTimer(1.0,true);
 }
@@ -110,7 +112,7 @@ static function int FamilyIndex(string Kind)
     return -1;
 }
 
-function class<KFMonster> ResolveStage(string Kind)
+function class<KFMonster> ResolveStage(string Kind, optional bool StockOnly)
 {
     local int Index;
     local class<KFMonster> T;
@@ -118,7 +120,7 @@ function class<KFMonster> ResolveStage(string Kind)
     if(Index<0) return None;
     if(Game.MonsterCollection!=None && Index<Game.MonsterCollection.default.MonsterClasses.Length)
         T=class<KFMonster>(DynamicLoadObject(Game.MonsterCollection.default.MonsterClasses[Index].MClassName,class'Class',true));
-    if(T==None || !ClassIsChildOf(T,StockFamilies[Index]))
+    if(T==None || !ClassIsChildOf(T,StockFamilies[Index]) || (StockOnly && Left(string(T),7)!="KFChar."))
         T=class<KFMonster>(DynamicLoadObject(class'KFMonstersCollection'.default.MonsterClasses[Index].MClassName,class'Class',true));
     return T;
 }
@@ -193,14 +195,15 @@ function ConsiderSpawn(KFMonster Z)
     local Candidate C;
     local int I;
     local bool InSquad;
-    if(SpawningSuccessor || Game==None || !default.bEnabled || Z==None ||
-       !Game.bWaveInProgress || Game.bGameEnded || Game.WaveNum>=Game.FinalWave ||
-       Game.WaveNum+1<RequiredWave() || Game.LastZVol==None || !Game.LastZVol.Encompasses(Z)) return;
-    // CheckReplacement runs synchronously inside SpawnInHere. These fields
-    // identify the stock pending squad across retries, even if its volume changes.
-    for(I=0;I<Game.NextSpawnSquad.Length;I++)
-        if(Game.NextSpawnSquad[I]==Z.Class) InSquad=true;
-    if(!InSquad) return;
+    if(SpawningSuccessor || BroodRules.Spawning || Game==None || Z==None ||
+       !Game.bWaveInProgress || Game.bGameEnded || Game.WaveNum>=Game.FinalWave) return;
+    if(default.bEnabled && Game.WaveNum+1>=RequiredWave() && Game.LastZVol!=None && Game.LastZVol.Encompasses(Z))
+    {
+        for(I=0;I<Game.NextSpawnSquad.Length;I++)
+            if(Game.NextSpawnSquad[I]==Z.Class) InSquad=true;
+    }
+    if(!InSquad && !(BroodRules.CombatWave() && class'Broods'.default.bRollAtSpawn && BroodRules.ParentEnabled(Z))) return;
+    C.NaturalStarter=InSquad;
     for(I=0;I<Pending.Length;I++) if(Pending[I].Zed==Z) return;
     C.Zed=Z; C.Wave=Game.WaveNum; C.Cycle=Game.SpecialListCounter;
     C.Remaining=Game.SquadsToUse.Length; C.Special=Game.bUsedSpecialSquad;
@@ -208,10 +211,26 @@ function ConsiderSpawn(KFMonster Z)
     Enable('Tick');
 }
 
-function Enroll(Candidate CandidateZed)
+function bool LoadRoute(out Chain C)
+{
+    local class<ChainDefinition> R;
+    if(C.Slot==0) return false;
+    R=Route(C.Slot);
+    C.Stages[0]=ResolveStage(R.default.Stage1); C.Stages[1]=ResolveStage(R.default.Stage2);
+    C.Stages[2]=ResolveStage(R.default.Stage3); C.Stages[3]=ResolveStage(R.default.Stage4);
+    return C.Stages[0]!=None;
+}
+
+function Track(KFMonster Z, Chain C)
+{
+    C.Current=Z;
+    UpdateMarker(C);
+    Chains[Chains.Length]=C;
+}
+
+function bool Enroll(Candidate CandidateZed)
 {
     local Chain C;
-    local class<ChainDefinition> R;
     local int I;
     if(!HavePack || PackWave!=CandidateZed.Wave || PackCycle!=CandidateZed.Cycle ||
        PackRemaining!=CandidateZed.Remaining || PackSpecial!=CandidateZed.Special)
@@ -221,31 +240,36 @@ function Enroll(Candidate CandidateZed)
     }
     if(StartsWave!=CandidateZed.Wave) { StartsWave=CandidateZed.Wave; WaveStarts=0; }
     Prune();
-    for(I=0;I<Chains.Length;I++) if(Chains[I].Current==CandidateZed.Zed) return;
+    for(I=0;I<Chains.Length;I++) if(Chains[I].Current==CandidateZed.Zed) return true;
     C.Slot=PickRoute(CandidateZed.Zed);
-    if(C.Slot==0) return;
+    if(C.Slot==0) return false;
     if(ZombieClot(CandidateZed.Zed)!=None) EligibleClots++;
     if((default.MaxPerPack>0 && PackStarts>=default.MaxPerPack) ||
        (default.MaxStartsPerWave>0 && WaveStarts>=default.MaxStartsPerWave) ||
        (default.MaxActiveChains>0 && Chains.Length>=default.MaxActiveChains) ||
-       FRand()*100>=FClamp(default.SpawnChance,0,100)) return;
-    R=Route(C.Slot);
-    C.Stages[0]=ResolveStage(R.default.Stage1); C.Stages[1]=ResolveStage(R.default.Stage2);
-    C.Stages[2]=ResolveStage(R.default.Stage3); C.Stages[3]=ResolveStage(R.default.Stage4);
-    if(C.Stages[0]==None) return;
-    C.Current=CandidateZed.Zed; UpdateMarker(C); Chains[Chains.Length]=C;
+       FRand()*100>=FClamp(default.SpawnChance,0,100)) return false;
+    if(!LoadRoute(C)) return false;
+    Track(CandidateZed.Zed,C);
     PackStarts++; WaveStarts++; StartedChains++;
+    return true;
 }
 
 function ConfirmSpawns(optional KFMonster Dying)
 {
     local int I;
-    // CheckReplacement precedes final spawn success. Failed Spawn attempts have
-    // already been destroyed by the next engine tick and must not consume rolls.
+    local bool Chained;
+    local Candidate C;
     for(I=0;I<Pending.Length;I++)
-        if(Pending[I].Zed!=None && !Pending[I].Zed.bDeleteMe && Pending[I].Zed.Controller!=None &&
-           (Pending[I].Zed.Health>0 || Pending[I].Zed==Dying)) Enroll(Pending[I]);
-    Pending.Length=0;
+    {
+        C=Pending[I];
+        if(Dying!=None && C.Zed!=Dying) continue;
+        Pending.Remove(I,1);
+        I--;
+        if(C.Zed==None || C.Zed.bDeleteMe || C.Zed.Controller==None ||
+           (C.Zed.Health<=0 && C.Zed!=Dying)) continue;
+        Chained=C.NaturalStarter && Enroll(C);
+        BroodRules.Observe(C.Zed,0,Chained);
+    }
 }
 
 event Tick(float DeltaTime)
@@ -271,60 +295,104 @@ event Tick(float DeltaTime)
     if(!HasMarkers) Disable('Tick');
 }
 
+function bool HasNext(Chain C)
+{
+    return RouteEnabled(C.Slot) && C.NextStage<4 && C.Stages[C.NextStage]!=None;
+}
+
+function SpawnSuccessor(KFMonster Old, Chain C, int Depth)
+{
+    local class<KFMonster> T;
+    local vector Spot;
+    local KFMonster Z;
+
+    T=C.Stages[C.NextStage];
+    Spot=Old.Location;
+    Spot.Z+=T.default.CollisionHeight-Old.CollisionHeight;
+    Old.SetCollision(false,false,false);
+    SpawningSuccessor=true;
+    Z=Spawn(T,,,Spot,Old.Rotation);
+    SpawningSuccessor=false;
+    if(Z!=None && (VSize(Z.Location-Spot)>1 || Z.Controller==None))
+    {
+        if(Z.Controller!=None) Z.Controller.Destroy();
+        Z.Destroy();
+        Z=None;
+    }
+    if(Z==None)
+    {
+        FailedSpawns++;
+        Log("KFEXT_CHAIN blocked successor at " $ Spot $ "; ending chain");
+        return;
+    }
+    Game.NumMonsters++; Game.WaveMonsters++; SpawnedSuccessors++;
+    KFGameReplicationInfo(Game.GameReplicationInfo).MaxMonsters=Max(0,Game.TotalMaxMonsters+Game.NumMonsters);
+    C.NextStage++;
+    Track(Z,C);
+    BroodRules.Observe(Z,Depth,true);
+    Log("KFEXT_CHAIN successor=" $ Z.Name $ " stage=" $ C.NextStage $ " location=" $ Z.Location $ " previous=" $ Old.Location $ " old_height=" $ Old.CollisionHeight $ " new_height=" $ Z.CollisionHeight);
+}
+
+function bool AssignChildRoute(KFMonster Child, Chain Parent, bool CanInherit, int Assigned)
+{
+    local Chain C;
+    if(!default.bEnabled || Assigned>=Clamp(class'Broods'.default.MaxChainedChildren,0,32) ||
+       (default.MaxActiveChains>0 && Chains.Length>=default.MaxActiveChains)) return false;
+    if(class'Broods'.default.ChildRoutes~="Inherit")
+    {
+        if(!CanInherit) return false;
+        C=Parent;
+    }
+    else if(class'Broods'.default.ChildRoutes~="Match")
+    {
+        if(Game.WaveNum+1<RequiredWave()) return false;
+        C.Slot=PickRoute(Child);
+        if(!LoadRoute(C)) return false;
+    }
+    else return false;
+    if(FRand()*100>=FClamp(class'Broods'.default.ChildChainChance,0,100)) return false;
+    Track(Child,C);
+    return true;
+}
+
+function HandleDeath(KFMonster Old, bool PlayerKill)
+{
+    local Chain Parent;
+    local array<KFMonster> Newborns;
+    local int I, Depth, Assigned;
+    local bool Chained, Advance, Birth, ChildChained;
+
+    ConfirmSpawns(Old);
+    for(I=0;I<Chains.Length;I++)
+        if(Chains[I].Current==Old)
+        {
+            Parent=Chains[I]; Chains.Remove(I,1);
+            if(Parent.Marker!=None) Parent.Marker.Destroy();
+            Parent.Marker=None;
+            Chained=RouteEnabled(Parent.Slot);
+            break;
+        }
+    Advance=Chained && (!default.bPlayerKillsOnly || PlayerKill) && Game.bWaveInProgress && !Game.bGameEnded && HasNext(Parent);
+    if(Chained && !HasNext(Parent)) CompletedChains++;
+    Birth=BroodRules.MayGiveBirth(Old,Chained,PlayerKill,Depth);
+    if(Advance && (!Birth || class'Broods'.default.bKeepSuccessor))
+        SpawnSuccessor(Old,Parent,Depth);
+    if(!Birth) return;
+    BroodRules.GiveBirth(Old,ResolveStage(class'Broods'.default.OffspringType,true),Newborns);
+    if(Advance && !class'Broods'.default.bKeepSuccessor && Newborns.Length==0)
+        SpawnSuccessor(Old,Parent,Depth);
+    for(I=0;I<Newborns.Length;I++)
+    {
+        ChildChained=AssignChildRoute(Newborns[I],Parent,Advance,Assigned);
+        if(ChildChained) Assigned++;
+        BroodRules.Observe(Newborns[I],Depth+1,ChildChained);
+    }
+}
+
 function ScoreKill(Controller Killer,Controller Killed)
 {
-    local int I, Index;
-    local Chain C;
-    local KFMonster Old, NewZed;
-    local class<KFMonster> T;
-    local vector Spot, Difference;
-    if(Killed!=None) Old=KFMonster(Killed.Pawn);
-    ConfirmSpawns(Old);
-    Index=-1;
-    for(I=0;I<Chains.Length;I++) if(Old!=None && Chains[I].Current==Old) { Index=I; break; }
-    if(Index>=0)
-    {
-        C=Chains[Index]; Chains.Remove(Index,1);
-        if(C.Marker!=None) C.Marker.Destroy();
-        C.Marker=None;
-        if(RouteEnabled(C.Slot) && !Game.bGameEnded && Game.bWaveInProgress &&
-           (!default.bPlayerKillsOnly || (PlayerController(Killer)!=None && Killer!=Killed)) && C.NextStage<4)
-        {
-            T=C.Stages[C.NextStage];
-            if(T!=None)
-            {
-                // Keep the same ground position; larger zeds need a higher
-                // cylinder center. Do not relocate a blocked spawn elsewhere.
-                Spot=Old.Location;
-                Spot.Z+=T.default.CollisionHeight-Old.CollisionHeight;
-                Old.SetCollision(false,false,false);
-                SpawningSuccessor=true;
-                NewZed=Spawn(T,,,Spot,Old.Rotation);
-                SpawningSuccessor=false;
-                if(NewZed!=None)
-                {
-                    Difference=NewZed.Location-Spot;
-                    if(VSize(Difference)>1.0 || NewZed.Controller==None)
-                    {
-                        if(NewZed.Controller!=None) NewZed.Controller.Destroy();
-                        NewZed.Destroy(); NewZed=None;
-                    }
-                }
-                if(NewZed!=None)
-                {
-                    Game.NumMonsters++; Game.WaveMonsters++; SpawnedSuccessors++;
-                    KFGameReplicationInfo(Game.GameReplicationInfo).MaxMonsters=Max(0,Game.TotalMaxMonsters+Game.NumMonsters);
-                    C.Current=NewZed; C.NextStage++;
-                    UpdateMarker(C);
-                    Chains[Chains.Length]=C;
-                    Log("KFEXT_CHAIN successor=" $ NewZed.Name $ " stage=" $ C.NextStage $ " location=" $ NewZed.Location $ " previous=" $ Old.Location $ " old_height=" $ Old.CollisionHeight $ " new_height=" $ NewZed.CollisionHeight);
-                }
-                else { FailedSpawns++; Log("KFEXT_CHAIN blocked successor at " $ Spot $ "; ending chain"); }
-            }
-            else CompletedChains++;
-        }
-        else if(C.NextStage>=4) CompletedChains++;
-    }
+    if(Killed!=None && KFMonster(Killed.Pawn)!=None && Game!=None)
+        HandleDeath(KFMonster(Killed.Pawn),PlayerController(Killer)!=None && Killer!=Killed);
     Super.ScoreKill(Killer,Killed);
 }
 
@@ -338,6 +406,7 @@ event Timer()
 event Destroyed()
 {
     Prune(true);
+    if(BroodRules!=None) BroodRules.Destroy();
     Super.Destroyed();
 }
 

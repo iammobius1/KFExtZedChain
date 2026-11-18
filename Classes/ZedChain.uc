@@ -7,6 +7,8 @@ static function FillPlayInfo(PlayInfo PI)
     Super.FillPlayInfo(PI);
     class'Rules'.static.FillPlayInfo(PI);
     PI.PopClass();
+    class'Broods'.static.FillPlayInfo(PI);
+    PI.PopClass();
 }
 
 function PostBeginPlay()
@@ -21,6 +23,14 @@ function PostBeginPlay()
     }
 }
 
+function bool AlwaysKeep(Actor Other)
+{
+    if(ChainRules!=None && ChainRules.BroodRules!=None && ChainRules.BroodRules.Spawning &&
+       Other.Owner==ChainRules.BroodRules && KFMonster(Other)!=None && !class'Broods'.default.bRunSpawnMutators)
+        return true;
+    return Super.AlwaysKeep(Other);
+}
+
 function bool CheckReplacement(Actor Other,out byte bSuperRelevant)
 {
     if(ChainRules!=None && KFMonster(Other)!=None)
@@ -33,5 +43,5 @@ defaultproperties
     RemoteRole=ROLE_None
     bAlwaysRelevant=False
     FriendlyName="Zed chain"
-    Description="Selected zeds start configurable chains of stock enemies. Optional overhead flare."
+    Description="Configurable zed chains and broods. Offspring can start or inherit routes."
 }

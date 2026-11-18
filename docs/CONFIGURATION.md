@@ -3,13 +3,13 @@
 [Install](../README.md)
 
 Stock WebAdmin and ModernAdmin expose Activation, Wave requirements, Population
-limits and one page per configured chain. Each page saves independently.
+limits, [Broods](BROODS.md) and one page per configured chain. Each page saves independently.
 
 ## Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Enabled | Yes | Allow new starters and successor spawns. |
+| Enable chains | Yes | Allow new starters, child routes and successor spawns. Broods have their own switch. |
 | Starter chance | 1% | One roll per eligible zed. Matching enabled routes share that chance and all population limits. |
 | Number of chain slots | 2 | 1–8. Save and refresh the configuration menu to see newly exposed pages. |
 | Show flare above chain zeds | Off | A stock flare sprite follows the marked zed above its head, including the final member. It has no collision, damage or fuse. |
