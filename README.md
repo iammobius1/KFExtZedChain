@@ -13,14 +13,14 @@ These defaults apply the first time the mutator loads without a saved `System/KF
 
 ## Configure
 
-In stock WebAdmin or ModernAdmin, **Zed chain - Activation → Enable chains** controls chains. Turn on **Show flare above chain zeds** there to help players spot a chain member. The numbered **Chain** sections define up to eight routes. Chain 2 comes prefilled with **Gorefast → Siren** and starts disabled. Enabling it gives Gorefasts their own chance to start that route.
+In WebAdmin, **Zed chain - Activation → Enable chains** controls chains. Turn on **Show flare above chain zeds** there to help players spot a chain member. The numbered **Chain** sections define up to eight routes. Chain 2 comes prefilled with **Gorefast → Siren** and starts disabled. Enabling it gives Gorefasts their own chance to start that route.
 
 **To split a chained Bloat into two Clots**, enable **Zed chain - Broods → Enable broods**. Choose **Chain members only**, set birth chance to **100%** and both offspring counts to **2**. Choose **Inherit remaining stages** and clear **Keep the parent's normal successor**. With the default chain, killing either newborn Clot now produces its own Scrake, then its own Fleshpound. The trader opens after the wave's remaining zeds are dead. [Brood limits and generation rules](docs/BROODS.md) · [Routes and difficulty offsets](docs/CONFIGURATION.md)
 
-## Install or switch from PregnantBloats
+## Install
 
 1. [Build with the KF1 SDK](DEVELOPMENT.md). Stop the server and copy `KFExtZedChain.u` and `KFExtZedChain.ucl` into `System/`.
 2. Add `KFExtZedChain.ZedChain` to the startup URL's `?Mutator=` list and any map-vote profiles that should run it. Leave it out of `ServerPackages`.
-3. If replacing standalone PregnantBloats, remove `KFExtPregnantBloats.PregnantBloats` from both lists. Start the server. To restore births, enable **Broods** and re-enter your settings in WebAdmin.
+3. Start the server. To enable spawn-on-death groups, turn on **Broods** in WebAdmin.
 
 [Example INI](KFExtZedChain.ini.example) · [GPL-3.0-only](LICENSE)

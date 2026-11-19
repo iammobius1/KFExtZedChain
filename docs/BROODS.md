@@ -1,6 +1,6 @@
 # Broods
 
-Open **Zed chain - Broods** in WebAdmin or ModernAdmin. All brood settings
+Open **Zed chain - Broods** in WebAdmin. All brood settings
 share one section, `[KFExtZedChain.Broods]`. Enable broods here. To run broods
 alone, turn off **Enable chains** under **Activation**.
 

@@ -2,7 +2,7 @@
 
 [Install](../README.md)
 
-Stock WebAdmin and ModernAdmin expose Activation, Wave requirements, Population
+WebAdmin exposes Activation, Wave requirements, Population
 limits, [Broods](BROODS.md) and one page per configured chain. Each page saves independently.
 
 ## Settings
