@@ -13,7 +13,9 @@ These defaults apply the first time the mutator loads without a saved `System/KF
 
 ## Configure
 
-In WebAdmin, **Zed chain - Activation → Enable chains** controls chains. Turn on **Show flare above chain zeds** there to help players spot a chain member. The numbered **Chain** sections define up to eight routes. Chain 2 comes prefilled with **Gorefast → Siren** and starts disabled. Enabling it gives Gorefasts their own chance to start that route.
+In WebAdmin, **Zed chain - Activation → Enable chains** controls chains. Overhead markers start off. Enable **Show marker above chain zeds** and choose the trader arrow, soft flare, or smoke and sparks. To compare them in game, enter `mutate chainmarker arrow`, `mutate chainmarker flare`, or `mutate chainmarker sparks` in the console. Each preview lasts six seconds and is visible only to you.
+
+The numbered **Chain** sections define up to eight routes. Chain 2 comes prefilled with **Gorefast → Siren** and starts disabled. Enabling it gives Gorefasts their own chance to start that route.
 
 **To split a chained Bloat into two Clots**, enable **Zed chain - Broods → Enable broods**. Choose **Chain members only**, set birth chance to **100%** and both offspring counts to **2**. Choose **Inherit remaining stages** and clear **Keep the parent's normal successor**. With the default chain, killing either newborn Clot now produces its own Scrake, then its own Fleshpound. The trader opens after the wave's remaining zeds are dead. [Brood limits and generation rules](docs/BROODS.md) · [Routes and difficulty offsets](docs/CONFIGURATION.md)
 

@@ -12,7 +12,8 @@ limits, [Broods](BROODS.md) and one page per configured chain. Each page saves i
 | Enable chains | Yes | Allow new starters, child routes and successor spawns. Broods have their own switch. |
 | Starter chance | 1% | One roll per eligible zed. Matching enabled routes share that chance and all population limits. |
 | Number of chain slots | 2 | 1–8. Save and refresh the configuration menu to see newly exposed pages. |
-| Show flare above chain zeds | Off | A stock flare sprite follows the marked zed above its head, including the final member. It has no collision, damage or fuse. |
+| Show marker above chain zeds | Off | A harmless marker follows each living chain member, including the last one. Existing INIs use the same `bShowFlare` switch. |
+| Chain marker style | Trader arrow (3D) | Trader arrow (`MarkerStyle=0`), soft flare (`1`), or a puff of smoke and sparks every second (`2`). The stock particle effect draws sparks at High effects detail. Saving updates active chains within one second. |
 | Base minimum wave | 7 | Displayed wave number; the first combat wave is 1. |
 | Beginner / Normal / Hard / Suicidal / Hell on Earth offsets | +2 / +1 / 0 / −1 / −2 | Added to the base wave. |
 | Maximum starters per pack | 1 | Zero means unlimited; partial-spawn retries retain the cap. |
@@ -22,6 +23,8 @@ limits, [Broods](BROODS.md) and one page per configured chain. Each page saves i
 | Enable this chain | Chain 1 only | Switch each route on or off independently. |
 | Starting zed | Clot in chain 1, Gorefast in chain 2 | Any of the nine stock non-boss families, including seasonal variants. |
 | Four successor slots | Chain 1 uses Gorefast, Bloat, Scrake, Fleshpound | First to fourth successor in order. Chain 2 starts with Siren. |
+
+To compare the styles in your game, face an open space and enter `mutate chainmarker arrow`, `mutate chainmarker flare`, or `mutate chainmarker sparks`. Each preview lasts six seconds and is visible only to you, even with chain markers switched off. Doorways and ceilings can hide world markers.
 
 Required wave: `max(1, base + difficulty offset)`. A requirement beyond the
 match's combat waves prevents starters on that difficulty. Boss waves are excluded.
@@ -54,7 +57,7 @@ including custom `Stage1` through `Stage4`. Additional routes use
 | Successor sequence | New chains. Existing chains retain their sequence and monster classes. |
 | Enabled / require player kill | Subsequent deaths, including those in existing chains. |
 | Per-chain switch / number of slots | A disabled or hidden route cannot start or advance. Its settings are retained. |
-| Show flare | Existing chains update within one second. The old marker is removed on death and the successor gets its own marker. |
+| Show marker / marker style | Existing chains update within one second. The old marker is removed on death and the successor gets its own marker. |
 | Lower a cap | Prevents additional starters as needed; does not remove existing chains. |
 | Disable, then re-enable before a tracked zed dies | Its saved chain can continue. A death while disabled ends it. |
 | Edit INI on disk | Restart required; the file is not watched. |

@@ -6,6 +6,7 @@ var config int MinimumWave, EasyWaveOffset, NormalWaveOffset, HardWaveOffset;
 var config int SuicidalWaveOffset, HellOnEarthWaveOffset;
 var config int MaxPerPack, MaxActiveChains, MaxStartsPerWave;
 var config bool bShowFlare;
+var config byte MarkerStyle;
 var config int ChainCount;
 var class<ChainDefinition> ExtraRoutes[7];
 var class<KFMonster> StockFamilies[9];
@@ -14,7 +15,8 @@ var Broods BroodRules;
 struct Chain
 {
     var KFMonster Current;
-    var KFTacLightCorona Marker;
+    var Actor Marker;
+    var byte Style;
     var int Slot;
     var class<KFMonster> Stages[4];
     var int NextStage;
@@ -41,7 +43,8 @@ static function FillPlayInfo(PlayInfo PI)
     PI.AddSetting("Zed chain - Activation","bEnabled","Enable chains",0,0,"Check");
     PI.AddSetting("Zed chain - Activation","SpawnChance","Starter chance (%)",0,1,"Text","6;0:100");
     PI.AddSetting("Zed chain - Activation","bPlayerKillsOnly","Require player-attributed kills",0,2,"Check");
-    PI.AddSetting("Zed chain - Activation","bShowFlare","Show flare above chain zeds",0,3,"Check");
+    PI.AddSetting("Zed chain - Activation","bShowFlare","Show marker above chain zeds",0,3,"Check");
+    PI.AddSetting("Zed chain - Activation","MarkerStyle","Chain marker style",0,5,"Select","0;Trader arrow (3D);1;Soft flare;2;Smoke and sparks");
     PI.AddSetting("Zed chain - Activation","ChainCount","Number of chain slots",0,4,"Text","1;1:8");
     PI.AddSetting("Zed chain - Wave requirements","MinimumWave","Base minimum wave",0,0,"Text","4;1:999");
     PI.AddSetting("Zed chain - Wave requirements","EasyWaveOffset","Beginner wave offset",0,1,"Text","4;-999:999");
@@ -67,7 +70,8 @@ static event string GetDescriptionText(string PropName)
     switch(PropName)
     {
         case "bEnabled": return "Changes apply after saving. Disabling stops new starters and further replacements; living zeds remain ordinary enemies.";
-        case "bShowFlare": return "Show a harmless flare above every living member of an enabled chain, including its last zed. Existing markers update within one second after saving.";
+        case "bShowFlare": return "Mark every living member of an enabled chain, including its last zed. Updates within one second after saving.";
+        case "MarkerStyle": return "Preview with mutate chainmarker arrow, flare or sparks. Smoke and sparks emits a puff every second. Sparks use High client detail. Saving changes active markers within one second.";
         case "ChainCount": return "Use 1 to 8 chain pages. Refresh the configuration menu after saving. Slots above the count are disabled; raising it restores their settings.";
         case "SpawnChance": return "One roll per eligible naturally spawned zed, shared by matching chains. 0 disables new starters; 100 selects every eligible spawn within the caps. Applies after saving.";
         case "MinimumWave": return "Displayed wave number, starting at 1. Required wave is base plus difficulty offset, clamped to at least 1. Boss waves are excluded. Applies to new starters after saving.";
@@ -155,28 +159,74 @@ static function bool RouteEnabled(int Slot)
     return default.bEnabled && R!=None && R.default.bChainEnabled;
 }
 
+function Actor MakeMarker(Actor Parent,vector Where,byte Style,optional bool PrivatePreview)
+{
+    local KFTacLightCorona M;
+    local plane Bounds;
+    if(Style==2) return Spawn(class'SmokeMarker',Parent,,Where);
+    M=Spawn(class'KFTacLightCorona',Parent,,Where,rot(-16384,0,0));
+    if(M==None) return None;
+    M.bOnlyRelevantToOwner=PrivatePreview;
+    if(Style==1)
+    {
+        M.Texture=Texture'Icebreaker_T.Coronas.SoftFlare';
+        M.Style=STY_Additive;
+        M.SetDrawScale(56.0/Max(1,M.Texture.MaterialUSize()));
+    }
+    else
+    {
+        // Use the actual mesh the stock HUD draws for the trader direction.
+        M.SetStaticMesh(class'KFShopDirectionPointer'.default.StaticMesh);
+        M.SetDrawType(DT_StaticMesh);
+        M.SetDrawScale(1);
+        Bounds=M.GetRenderBoundingSphere();
+        if(Bounds.W>0) M.SetDrawScale(23.0/Bounds.W);
+    }
+    M.bUpdateSimulatedPosition=true;
+    M.NetUpdateFrequency=20;
+    M.bHidden=false;
+    return M;
+}
+
+function PreviewMarker(PlayerController Viewer,byte Style)
+{
+    local Actor M;
+    local vector Eye,Ahead,Hit,Normal;
+    if(Viewer==None || Viewer.Pawn==None) return;
+    foreach Viewer.ChildActors(class'Actor',M)
+        if(M.Tag=='ZedChainPreview' && !M.bDeleteMe) { Viewer.ClientMessage("Wait for the current marker preview to finish."); return; }
+    Eye=Viewer.Pawn.Location+vect(0,0,1)*Viewer.Pawn.BaseEyeHeight;
+    Ahead=Eye+vector(Viewer.Rotation)*240;
+    if(Trace(Hit,Normal,Ahead,Eye,false)!=None) Ahead=Hit+Normal*26;
+    if(VSize(Ahead-Eye)<70) { Viewer.ClientMessage("Face an open space to preview the chain marker."); return; }
+    M=MakeMarker(Viewer,Ahead,Style,true);
+    if(M==None) { Viewer.ClientMessage("Could not place the chain marker."); return; }
+    M.Tag='ZedChainPreview';
+    M.LifeSpan=6;
+    Viewer.ClientMessage("Chain marker preview: six seconds in front of you.");
+}
+
 function UpdateMarker(out Chain C)
 {
     local vector Offset;
+    local byte Style;
+    if(default.MarkerStyle<=2) Style=default.MarkerStyle;
     if(!default.bShowFlare || !RouteEnabled(C.Slot))
     {
         if(C.Marker!=None) C.Marker.Destroy();
         C.Marker=None;
         return;
     }
+    if(C.Marker!=None && C.Style!=Style)
+    {
+        C.Marker.Destroy();
+        C.Marker=None;
+    }
     if(C.Marker!=None || C.Current==None || C.Current.Health<=0) return;
     Offset.Z=C.Current.CollisionHeight+28;
-    C.Marker=Spawn(class'KFTacLightCorona',C.Current,,C.Current.Location+Offset);
-    if(C.Marker==None) return;
-    C.Marker.Texture=Texture'Icebreaker_T.Coronas.SoftFlare';
-    C.Marker.Style=STY_Additive;
-    C.Marker.SetDrawScale(32.0/Max(1,C.Marker.Texture.MaterialUSize()));
-    // A stock hard-attached sprite can remain at the world origin on a client
-    // that receives it in the same update as its stationary base pawn.
-    C.Marker.bUpdateSimulatedPosition=true;
-    C.Marker.NetUpdateFrequency=20;
-    C.Marker.bHidden=false;
-    Enable('Tick');
+    C.Style=Style;
+    C.Marker=MakeMarker(C.Current,C.Current.Location+Offset,Style);
+    if(C.Marker!=None) Enable('Tick');
 }
 
 function Prune(optional bool ClearAll)
@@ -289,7 +339,10 @@ event Tick(float DeltaTime)
             Where=Chains[I].Current.Location;
             Where.Z+=Chains[I].Current.CollisionHeight+28;
             if(VSizeSquared(Where-Chains[I].Marker.Location)>1)
-                Chains[I].Marker.SetLocation(Where);
+            {
+                if(SmokeMarker(Chains[I].Marker)!=None) SmokeMarker(Chains[I].Marker).Follow(Where);
+                else Chains[I].Marker.SetLocation(Where);
+            }
         }
     }
     if(!HasMarkers) Disable('Tick');

@@ -1,6 +1,8 @@
 [KFExtZedChain.Rules]
 bEnabled=True
 bShowFlare=False
+; 0 = trader arrow, 1 = soft flare, 2 = smoke and sparks
+MarkerStyle=0
 ChainCount=2
 SpawnChance=1.0
 MinimumWave=7

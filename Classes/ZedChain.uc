@@ -14,6 +14,10 @@ static function FillPlayInfo(PlayInfo PI)
 function PostBeginPlay()
 {
     Super.PostBeginPlay();
+    // A client must resolve the replicated stock mesh/texture even on maps
+    // that never reference these two packages themselves.
+    AddToPackageMap("DebugObjects");
+    AddToPackageMap("Icebreaker_T");
     foreach DynamicActors(class'Rules',ChainRules) break;
     if(ChainRules==None)
     {
@@ -21,6 +25,19 @@ function PostBeginPlay()
         if(Level.Game.GameRulesModifiers==None) Level.Game.GameRulesModifiers=ChainRules;
         else Level.Game.GameRulesModifiers.AddGameRules(ChainRules);
     }
+}
+
+function Mutate(string Command,PlayerController Sender)
+{
+    local byte Style;
+    if(Command~="chainmarker arrow" || Command~="chainmarker flare" || Command~="chainmarker sparks")
+    {
+        if(Command~="chainmarker flare") Style=1;
+        else if(Command~="chainmarker sparks") Style=2;
+        if(ChainRules!=None) ChainRules.PreviewMarker(Sender,Style);
+        return;
+    }
+    Super.Mutate(Command,Sender);
 }
 
 function bool AlwaysKeep(Actor Other)
